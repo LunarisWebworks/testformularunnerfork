@@ -1,5 +1,4 @@
 name: SIL check
-
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -7,27 +6,23 @@ on:
 
 jobs:
   sil:
-    # Target only your runner(s). Adjust labels to match what your runner shows.
-    runs-on: [self-hosted, Linux, X64]  # or [self-hosted, linux, sandbox]
-
-    # Keep job permissions as low as possible (raise per-step only if needed)
+    runs-on: [self-hosted, linux, sil]    # adjust labels to match your runner
+    timeout-minutes: 15
     permissions:
       contents: read
       checks: write
 
-    # Stop runaway jobs
-    timeout-minutes: 15
+    # label-gate: heavy job runs only with label ci:run-sil or via workflow_dispatch
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:run-sil')
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Checkout pinned action (static)
+        uses: actions/checkout@<PINNED_SHA>    # replace with actual pinned SHA
+        with:
+          ref: ${{ github.event_name == 'pull_request'
+                  && github.event.pull_request.head.sha
+                  || github.sha }}
+          fetch-depth: 1
 
-      # Optional: enforce per-step resource limits (Linux shells)
-      - name: Set shell ulimits (best-effort)
-        run: |
-          ulimit -c 0         # no core dumps
-          ulimit -n 65536     # file descriptors
-          echo "ulimits set"
-
-      - name: Run dummy SIL (0 = pass, 1 = fail)
+      - name: Run dummy SIL (0 pass / 1 fail)
         run: ./scripts/run_sil_dummy.sh
