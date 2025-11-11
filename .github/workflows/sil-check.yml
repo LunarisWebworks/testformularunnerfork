@@ -6,7 +6,7 @@ on:
 
 jobs:
   sil:
-    runs-on: [self-hosted, linux, sandbox]
+    runs-on: self-hosted
     permissions:
       checks: write
       contents: read
