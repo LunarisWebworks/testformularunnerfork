@@ -3,7 +3,7 @@ set -euo pipefail
 
 # For demo: pass
 echo "[dummy-sil] OK"
-exit 0
 
-# To simulate a failing SIL, change to:
-# exit 1
+# Simulate Failing SIL: exit 1
+# Simulate Passing SIL: exit 0
+exit 1
