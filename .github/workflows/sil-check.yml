@@ -1,0 +1,16 @@
+name: SIL check
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+jobs:
+  sil:
+    runs-on: [self-hosted, linux, sandbox]
+    permissions:
+      checks: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run dummy SIL (0 = pass, 1 = fail)
+        run: ./scripts/run_sil_dummy.sh
