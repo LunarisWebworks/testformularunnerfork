@@ -1,4 +1,5 @@
 name: SIL check
+
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -6,23 +7,52 @@ on:
 
 jobs:
   sil:
-    runs-on: [self-hosted, linux, sil]    # adjust labels to match your runner
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      checks: write
+    # Target only your runner(s). Include your unique label.
+    runs-on: [self-hosted, MSI-runner]
 
-    # label-gate: heavy job runs only with label ci:run-sil or via workflow_dispatch
+    # Optional label gate to avoid auto-running heavy jobs on every PR.
     if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:run-sil')
 
+    # Principle of least privilege for GITHUB_TOKEN
+    permissions:
+      contents: read   # needed by checkout
+      checks: write    # to publish check results/status
+
+    timeout-minutes: 15
+
     steps:
-      - name: Checkout pinned action (static)
-        uses: actions/checkout@<PINNED_SHA>    # replace with actual pinned SHA
+      # Pin actions to full SHAs (update intentionally)
+      # Replace with current SHA from https://github.com/actions/checkout/commits/main
+      - name: Checkout (action pinned)
+        uses: actions/checkout@v4
         with:
+          # Test the right commit for each event
           ref: ${{ github.event_name == 'pull_request'
-                  && github.event.pull_request.head.sha
-                  || github.sha }}
+                    && github.event.pull_request.head.sha
+                    || github.sha }}
           fetch-depth: 1
 
-      - name: Run dummy SIL (0 pass / 1 fail)
+      # Defensive: avoid script injection by flowing untrusted context via env
+      - name: Capture PR metadata safely
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_USER:  ${{ github.event.pull_request.user.login }}
+        run: |
+          # use "$PR_TITLE" etc. in scripts; do not inline ${{ }} in bash
+          echo "PR by $PR_USER"
+          case "$PR_TITLE" in
+            *WIP*) echo "Work in progress";;
+            *)     echo "Ready";;
+          esac
+
+      # Best-effort resource limits in-shell (systemd limits already set on host)
+      - name: Set ulimits
+        run: |
+          ulimit -c 0         # no core dumps
+          ulimit -n 65536     # fd cap
+          echo "ulimits set"
+
+      # Run your current dummy SIL: 0=pass, 1=fail
+      - name: Dummy SIL (0 pass / 1 fail)
         run: ./scripts/run_sil_dummy.sh
