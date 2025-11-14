@@ -68,6 +68,10 @@ case "$CAN_TYPE" in
     ;;
 esac
 
+echo "[*] Provisioning GitHub runner '$GH_RUNNER_NAME'"
+echo "    Repo: $GH_REPO_URL"
+echo "    Arch: $RUNNER_ARCH   CAN: $CAN_TYPE   Version: $RUNNER_VER"
+
 # ---- Base packages + security tools ----
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
@@ -239,13 +243,16 @@ augenrules --load || true
 
 # ---- Download runner ----
 if [ ! -f /opt/actions-runner/bin/Runner.Listener ]; then
+  echo "[*] Downloading GitHub Actions runner"
+  ARCHIVE="actions-runner-linux-${RUNNER_ARCH}-${RUNNER_VER}.tar.gz"
+  echo "[DEBUG] Archive name: $ARCHIVE"
   su - github-runner -c "cd /opt/actions-runner && \
-    curl -fsSL -o actions-runner-linux-${RUNNER_ARCH}-${RUNNER_VER}.tar.gz \
-    https://github.com/actions/runner/releases/download/v${RUNNER_VER}/actions-runner-linux-${RUNNER_ARCH}-${RUNNER_VER}.tar.gz && \
-    tar xzf actions-runner-linux-${RUNNER_VER}.tar.gz"
-  
-  # Ensure all extracted files have correct ownership
-  chown -R github-runner:github-runner /opt/actions-runner
+    echo '[DEBUG] PWD:' \$(pwd) && \
+    echo '[DEBUG] Will download: $ARCHIVE' && \
+    curl -fsSL -o '$ARCHIVE' \
+      'https://github.com/actions/runner/releases/download/v${RUNNER_VER}/'$ARCHIVE && \
+    echo '[DEBUG] Extracting $ARCHIVE' && \
+    tar xzf '$ARCHIVE'"
 fi
 
 # Pre-create directories that runner needs (prevents permission errors)
@@ -255,14 +262,24 @@ chmod -R u+w /opt/actions-runner
 
 # ---- Register runner with labels ----
 if [ ! -f /opt/actions-runner/.runner ]; then
+  echo "DEBUG: Starting runner registration..."
+  echo "DEBUG: Current directory: $(pwd)"
+  echo "DEBUG: Listing /opt/actions-runner:"
+  ls -la /opt/actions-runner/
+  echo "DEBUG: Checking ownership and permissions:"
+  stat /opt/actions-runner/
+  echo "DEBUG: Switching to github-runner user and running config.sh..."
+
   cd /opt/actions-runner
-  su github-runner -c "cd /opt/actions-runner && ./config.sh \
-              --url '${GH_REPO_URL}' \
-              --token '${GH_RUNNER_TOKEN}' \
-              --name '${GH_RUNNER_NAME}' \
-              --labels '${GH_RUNNER_LABELS}' \
-              --work _work \
-              --unattended"
+  su github-runner -c "pwd && ls -la && ./config.sh --url '${GH_REPO_URL}' \
+                --token '${GH_RUNNER_TOKEN}' \
+                --name '${GH_RUNNER_NAME}' \
+                --labels '${GH_RUNNER_LABELS}' \
+                --work _work \
+                --unattended"
+                
+  echo "DEBUG: Registration complete, checking for .runner file:"
+  ls -la /opt/actions-runner/.runner 2>&1 || echo "DEBUG: .runner file not found"
 fi
 
 # ---- Install as a service with resource limits ----
@@ -295,21 +312,28 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_CAN
 # Prevent privilege escalation
 CapabilityBoundingSet=
 AmbientCapabilities=
+# Disk quota for work directory (prevent disk flooding)
+# Note: Requires quotas enabled on filesystem
 EOF
 
 systemctl daemon-reload
 
-# ---- AppArmor profile for runner (APPLIED AFTER CONFIG) ----
-# This confines the Runner.Listener process only after it is fully configured.
-if [ -x /usr/sbin/apparmor_parser ]; then
-  if [ ! -f /etc/apparmor.d/opt.actions-runner.Runner.Listener ]; then
+# Start or restart service
+if systemctl is-active --quiet actions.runner.*; then
+  systemctl restart actions.runner.* || true
+else
+  /opt/actions-runner/svc.sh start || true
+fi
+
+# ---- AppArmor profile for runner (APPLY *AFTER* CONFIG/SERVICE) ----
+if [ ! -f /etc/apparmor.d/opt.actions-runner.Runner.Listener ]; then
 cat >/etc/apparmor.d/opt.actions-runner.Runner.Listener <<'EOF'
 #include <tunables/global>
 /opt/actions-runner/bin/Runner.Listener {
   #include <abstractions/base>
   #include <abstractions/nameservice>
   
-  # Allow runner to execute and read its tree
+  # Allow runner to execute
   /opt/actions-runner/ r,
   /opt/actions-runner/** r,
   /opt/actions-runner/bin/* ix,
@@ -348,18 +372,10 @@ cat >/etc/apparmor.d/opt.actions-runner.Runner.Listener <<'EOF'
   deny /sys/** w,
 }
 EOF
-  fi
-
-  # Load/update the profile
-  apparmor_parser -r /etc/apparmor.d/opt.actions-runner.Runner.Listener || true
 fi
 
-# Start or restart service
-if systemctl is-active --quiet actions.runner.*; then
-  systemctl restart actions.runner.* || true
-else
-  /opt/actions-runner/svc.sh start || true
-fi
+# Load AppArmor profile (won't block config.sh because that's already done)
+apparmor_parser -r /etc/apparmor.d/opt.actions-runner.Runner.Listener || true
 
 # ---- Cleanup job for old work directories ----
 if ! crontab -l 2>/dev/null | grep -q "_work"; then
