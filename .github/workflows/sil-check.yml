@@ -8,7 +8,7 @@ on:
 jobs:
   sil:
     # Target only your runner(s). Adjust labels to match what your runner shows.
-    runs-on: [self-hosted, Linux, X64]  # or [self-hosted, linux, sandbox]
+    runs-on: [self-hosted, linux, sil, socketcan]
 
     # Keep job permissions as low as possible (raise per-step only if needed)
     permissions:

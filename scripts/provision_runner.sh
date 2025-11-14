@@ -68,9 +68,9 @@ case "$CAN_TYPE" in
     ;;
 esac
 
-echo "[*] Provisioning GitHub runner '$GH_RUNNER_NAME'"
-echo "    Repo: $GH_REPO_URL"
-echo "    Arch: $RUNNER_ARCH   CAN: $CAN_TYPE   Version: $RUNNER_VER"
+echo "[INFO] Provisioning GitHub runner: $GH_RUNNER_NAME"
+echo "[INFO] Repository: $GH_REPO_URL"
+echo "[INFO] Architecture: $RUNNER_ARCH | CAN Type: $CAN_TYPE | Runner Version: $RUNNER_VER"
 
 # ---- Base packages + security tools ----
 export DEBIAN_FRONTEND=noninteractive
@@ -243,16 +243,13 @@ augenrules --load || true
 
 # ---- Download runner ----
 if [ ! -f /opt/actions-runner/bin/Runner.Listener ]; then
-  echo "[*] Downloading GitHub Actions runner"
+  echo "[INFO] Downloading GitHub Actions runner version $RUNNER_VER"
   ARCHIVE="actions-runner-linux-${RUNNER_ARCH}-${RUNNER_VER}.tar.gz"
-  echo "[DEBUG] Archive name: $ARCHIVE"
   su - github-runner -c "cd /opt/actions-runner && \
-    echo '[DEBUG] PWD:' \$(pwd) && \
-    echo '[DEBUG] Will download: $ARCHIVE' && \
     curl -fsSL -o '$ARCHIVE' \
       'https://github.com/actions/runner/releases/download/v${RUNNER_VER}/'$ARCHIVE && \
-    echo '[DEBUG] Extracting $ARCHIVE' && \
     tar xzf '$ARCHIVE'"
+  echo "[INFO] Runner binaries extracted successfully"
 fi
 
 # Pre-create directories that runner needs (prevents permission errors)
@@ -262,24 +259,15 @@ chmod -R u+w /opt/actions-runner
 
 # ---- Register runner with labels ----
 if [ ! -f /opt/actions-runner/.runner ]; then
-  echo "DEBUG: Starting runner registration..."
-  echo "DEBUG: Current directory: $(pwd)"
-  echo "DEBUG: Listing /opt/actions-runner:"
-  ls -la /opt/actions-runner/
-  echo "DEBUG: Checking ownership and permissions:"
-  stat /opt/actions-runner/
-  echo "DEBUG: Switching to github-runner user and running config.sh..."
-
+  echo "[INFO] Registering runner with GitHub"
   cd /opt/actions-runner
-  su github-runner -c "pwd && ls -la && ./config.sh --url '${GH_REPO_URL}' \
+  su github-runner -c "./config.sh --url '${GH_REPO_URL}' \
                 --token '${GH_RUNNER_TOKEN}' \
                 --name '${GH_RUNNER_NAME}' \
                 --labels '${GH_RUNNER_LABELS}' \
                 --work _work \
                 --unattended"
-                
-  echo "DEBUG: Registration complete, checking for .runner file:"
-  ls -la /opt/actions-runner/.runner 2>&1 || echo "DEBUG: .runner file not found"
+  echo "[INFO] Runner registration completed"
 fi
 
 # ---- Install as a service with resource limits ----
@@ -382,6 +370,6 @@ if ! crontab -l 2>/dev/null | grep -q "_work"; then
   (crontab -l 2>/dev/null; echo '15 3 * * 0 find /opt/actions-runner/_work -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} \;') | crontab -
 fi
 
-echo "✔ Runner '${GH_RUNNER_NAME}' provisioned with security hardening."
-echo "  CAN type: ${CAN_TYPE}"
-echo "  Verify in GitHub → Settings → Actions → Runners."
+echo "[SUCCESS] Runner '$GH_RUNNER_NAME' provisioned with security hardening"
+echo "[INFO] CAN Type: $CAN_TYPE"
+echo "[INFO] Verify runner status in GitHub: Settings -> Actions -> Runners"
