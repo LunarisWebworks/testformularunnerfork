@@ -148,7 +148,7 @@ github-runner hard cpu 120
 EOF
 
 # Create runner directory with restricted permissions
-install -d -o github-runner -g github-runner -m 0750 /opt/actions-runner
+install -d -o github-runner -g github-runner -m 0755 /opt/actions-runner
 
 # ---- AppArmor profile for runner ----
 if [ ! -f /etc/apparmor.d/opt.actions-runner.Runner.Listener ]; then
@@ -329,7 +329,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/opt/actions-runner/_work
+ReadWritePaths=/opt/actions-runner/_work /opt/actions-runner/_diag
 # Resource limits (prevent fork bombs, disk flooding, CPU exhaustion)
 LimitCORE=0
 LimitNOFILE=4096
