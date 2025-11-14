@@ -2,32 +2,31 @@ name: SIL check
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
 
 jobs:
   sil:
-    # Target only your runner(s). Adjust labels to match what your runner shows.
-    runs-on: [self-hosted, Linux, X64]  # or [self-hosted, linux, sandbox]
+    # Use your unique runner label so only MSI picks it up
+    runs-on: [self-hosted, MSI-runner]  # or [self-hosted, linux, sil] if that's what you use
 
-    # Keep job permissions as low as possible (raise per-step only if needed)
+    # Label gate: only run heavy job if manually triggered or label added
+    # if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:run-sil') }}
+
+    # Principle of least privilege for GITHUB_TOKEN
     permissions:
       contents: read
       checks: write
 
-    # Stop runaway jobs
-    timeout-minutes: 15
+    timeout-minutes: 2 #temporary
 
     steps:
-      - name: Checkout
+      - name: Checkout (v4)
         uses: actions/checkout@v4
+        with:
+          # Dynamically test the right commit: PR head for PRs, triggering SHA otherwise
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
 
-      # Optional: enforce per-step resource limits (Linux shells)
-      - name: Set shell ulimits (best-effort)
-        run: |
-          ulimit -c 0         # no core dumps
-          ulimit -n 65536     # file descriptors
-          echo "ulimits set"
-
-      - name: Run dummy SIL (0 = pass, 1 = fail)
+      - name: Dummy SIL (0 pass / 1 fail)
         run: ./scripts/run_sil_dummy.sh
