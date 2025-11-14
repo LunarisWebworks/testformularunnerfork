@@ -159,6 +159,7 @@ cat >/etc/apparmor.d/opt.actions-runner.Runner.Listener <<'EOF'
   #include <abstractions/nameservice>
   
   # Allow runner to execute
+  /opt/actions-runner/ r,
   /opt/actions-runner/** r,
   /opt/actions-runner/bin/* ix,
   
