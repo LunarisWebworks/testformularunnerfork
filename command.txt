@@ -1,0 +1,7 @@
+sudo GH_REPO_URL="https://github.com/lukhsaankumar/testformularunner" \
+     GH_RUNNER_TOKEN="BLNN65RZO6EL7BCFJ2WY6ZLJCUOL2" \
+     GH_RUNNER_NAME="sil-runner-01" \
+     GH_RUNNER_LABELS="self-hosted,linux,sil,socketcan" \
+     RUNNER_ARCH="x64" \
+     CAN_TYPE="virtual" \
+     bash github_runner.sh
