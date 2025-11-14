@@ -306,13 +306,24 @@ chmod -R u+w /opt/actions-runner
 
 # ---- Register runner with labels ----
 if [ ! -f /opt/actions-runner/.runner ]; then
-su - github-runner -c "cd /opt/actions-runner && \
-  ./config.sh --url '${GH_REPO_URL}' \
+echo "DEBUG: Starting runner registration..."
+echo "DEBUG: Current directory: $(pwd)"
+echo "DEBUG: Listing /opt/actions-runner:"
+ls -la /opt/actions-runner/
+echo "DEBUG: Checking ownership and permissions:"
+stat /opt/actions-runner/
+echo "DEBUG: Switching to github-runner user and running config.sh..."
+
+cd /opt/actions-runner
+su github-runner -c "pwd && ls -la && ./config.sh --url '${GH_REPO_URL}' \
               --token '${GH_RUNNER_TOKEN}' \
               --name '${GH_RUNNER_NAME}' \
               --labels '${GH_RUNNER_LABELS}' \
               --work _work \
               --unattended"
+              
+echo "DEBUG: Registration complete, checking for .runner file:"
+ls -la /opt/actions-runner/.runner 2>&1 || echo "DEBUG: .runner file not found"
 fi
 
 # ---- Install as a service with resource limits ----
