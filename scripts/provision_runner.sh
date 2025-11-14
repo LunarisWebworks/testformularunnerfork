@@ -150,58 +150,6 @@ EOF
 # Create runner directory with restricted permissions
 install -d -o github-runner -g github-runner -m 0755 /opt/actions-runner
 
-# ---- AppArmor profile for runner ----
-if [ ! -f /etc/apparmor.d/opt.actions-runner.Runner.Listener ]; then
-cat >/etc/apparmor.d/opt.actions-runner.Runner.Listener <<'EOF'
-#include <tunables/global>
-/opt/actions-runner/bin/Runner.Listener {
-  #include <abstractions/base>
-  #include <abstractions/nameservice>
-  
-  # Allow runner to execute
-  /opt/actions-runner/ r,
-  /opt/actions-runner/** r,
-  /opt/actions-runner/bin/* ix,
-  
-  # Allow work and diagnostic directories
-  /opt/actions-runner/_work/** rw,
-  /opt/actions-runner/_diag/** rw,
-  /opt/actions-runner/.credentials rw,
-  /opt/actions-runner/.runner rw,
-  /opt/actions-runner/.env rw,
-  /opt/actions-runner/.path rw,
-  
-  # Network access for GitHub API
-  network inet stream,
-  network inet6 stream,
-  
-  # SocketCAN access
-  network can raw,
-  /sys/class/net/vcan0/** r,
-  /sys/class/net/can0/** r,
-  /dev/ttyUSB* rw,
-  
-  # Required system access
-  /proc/sys/kernel/random/uuid r,
-  /sys/devices/virtual/net/vcan0/** r,
-  
-  # Deny dangerous paths
-  deny /etc/shadow r,
-  deny /etc/sudoers* r,
-  deny /root/** rw,
-  deny /home/*/.ssh/** rw,
-  
-  # Deny writing to system locations
-  deny /boot/** w,
-  deny /etc/** w,
-  deny /sys/** w,
-}
-EOF
-fi
-
-# Load AppArmor profile
-apparmor_parser -r /etc/apparmor.d/opt.actions-runner.Runner.Listener || true
-
 # ---- Restrictive firewall ----
 ufw --force reset >/dev/null 2>&1 || true
 ufw default deny incoming
@@ -291,10 +239,10 @@ augenrules --load || true
 
 # ---- Download runner ----
 if [ ! -f /opt/actions-runner/bin/Runner.Listener ]; then
-su - github-runner -c "cd /opt/actions-runner && \
-  curl -fsSL -o actions-runner-linux-${RUNNER_ARCH}-${RUNNER_VER}.tar.gz \
-  https://github.com/actions/runner/releases/download/v${RUNNER_VER}/actions-runner-linux-${RUNNER_ARCH}-${RUNNER_VER}.tar.gz && \
-  tar xzf actions-runner-linux-${RUNNER_ARCH}-${RUNNER_VER}.tar.gz"
+  su - github-runner -c "cd /opt/actions-runner && \
+    curl -fsSL -o actions-runner-linux-${RUNNER_ARCH}-${RUNNER_VER}.tar.gz \
+    https://github.com/actions/runner/releases/download/v${RUNNER_VER}/actions-runner-linux-${RUNNER_ARCH}-${RUNNER_VER}.tar.gz && \
+    tar xzf actions-runner-linux-${RUNNER_VER}.tar.gz"
   
   # Ensure all extracted files have correct ownership
   chown -R github-runner:github-runner /opt/actions-runner
@@ -307,24 +255,14 @@ chmod -R u+w /opt/actions-runner
 
 # ---- Register runner with labels ----
 if [ ! -f /opt/actions-runner/.runner ]; then
-echo "DEBUG: Starting runner registration..."
-echo "DEBUG: Current directory: $(pwd)"
-echo "DEBUG: Listing /opt/actions-runner:"
-ls -la /opt/actions-runner/
-echo "DEBUG: Checking ownership and permissions:"
-stat /opt/actions-runner/
-echo "DEBUG: Switching to github-runner user and running config.sh..."
-
-cd /opt/actions-runner
-su github-runner -c "pwd && ls -la && ./config.sh --url '${GH_REPO_URL}' \
+  cd /opt/actions-runner
+  su github-runner -c "cd /opt/actions-runner && ./config.sh \
+              --url '${GH_REPO_URL}' \
               --token '${GH_RUNNER_TOKEN}' \
               --name '${GH_RUNNER_NAME}' \
               --labels '${GH_RUNNER_LABELS}' \
               --work _work \
               --unattended"
-              
-echo "DEBUG: Registration complete, checking for .runner file:"
-ls -la /opt/actions-runner/.runner 2>&1 || echo "DEBUG: .runner file not found"
 fi
 
 # ---- Install as a service with resource limits ----
@@ -357,11 +295,64 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_CAN
 # Prevent privilege escalation
 CapabilityBoundingSet=
 AmbientCapabilities=
-# Disk quota for work directory (prevent disk flooding)
-# Note: Requires quotas enabled on filesystem
 EOF
 
 systemctl daemon-reload
+
+# ---- AppArmor profile for runner (APPLIED AFTER CONFIG) ----
+# This confines the Runner.Listener process only after it is fully configured.
+if [ -x /usr/sbin/apparmor_parser ]; then
+  if [ ! -f /etc/apparmor.d/opt.actions-runner.Runner.Listener ]; then
+cat >/etc/apparmor.d/opt.actions-runner.Runner.Listener <<'EOF'
+#include <tunables/global>
+/opt/actions-runner/bin/Runner.Listener {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
+  
+  # Allow runner to execute and read its tree
+  /opt/actions-runner/ r,
+  /opt/actions-runner/** r,
+  /opt/actions-runner/bin/* ix,
+  
+  # Allow work and diagnostic directories
+  /opt/actions-runner/_work/** rw,
+  /opt/actions-runner/_diag/** rw,
+  /opt/actions-runner/.credentials rw,
+  /opt/actions-runner/.runner rw,
+  /opt/actions-runner/.env rw,
+  /opt/actions-runner/.path rw,
+  
+  # Network access for GitHub API
+  network inet stream,
+  network inet6 stream,
+  
+  # SocketCAN access
+  network can raw,
+  /sys/class/net/vcan0/** r,
+  /sys/class/net/can0/** r,
+  /dev/ttyUSB* rw,
+  
+  # Required system access
+  /proc/sys/kernel/random/uuid r,
+  /sys/devices/virtual/net/vcan0/** r,
+  
+  # Deny dangerous paths
+  deny /etc/shadow r,
+  deny /etc/sudoers* r,
+  deny /root/** rw,
+  deny /home/*/.ssh/** rw,
+  
+  # Deny writing to system locations
+  deny /boot/** w,
+  deny /etc/** w,
+  deny /sys/** w,
+}
+EOF
+  fi
+
+  # Load/update the profile
+  apparmor_parser -r /etc/apparmor.d/opt.actions-runner.Runner.Listener || true
+fi
 
 # Start or restart service
 if systemctl is-active --quiet actions.runner.*; then
