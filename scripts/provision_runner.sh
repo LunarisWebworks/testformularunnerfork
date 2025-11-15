@@ -398,11 +398,14 @@ EOF
 systemctl daemon-reload
 
 # Ensure service is running
-if ! systemctl is-active --quiet actions.runner.*; then
-  echo "[*] Starting runner service"
-  systemctl start actions.runner.* || true
-else
-  echo "[*] Runner service already active"
+SERVICE_NAME=$(systemctl list-units --full --all --no-legend 'actions.runner.*' | awk '{print $1}' | head -n1)
+if [ -n "$SERVICE_NAME" ]; then
+  if ! systemctl is-active --quiet "$SERVICE_NAME"; then
+    echo "[*] Starting runner service: $SERVICE_NAME"
+    systemctl start "$SERVICE_NAME" || true
+  else
+    echo "[*] Runner service already active: $SERVICE_NAME"
+  fi
 fi
 
 # ==============================================================================
